@@ -57,12 +57,23 @@ jobs:
               HighlyConfidentialAllEmployees      = '00000000-0000-0000-0000-000000000004'
               HighlyConfidentialSpecificPeople    = '00000000-0000-0000-0000-000000000005'
           }
+          $labels = $tenant + @{
+              VerifiedTenantDomain = 'example.onmicrosoft.com'
+              PilotGroupAddress    = 'dsc-pilot@example.onmicrosoft.com'
+          }
+          $financial = $tenant + @{
+              IncidentReportRecipient = 'dsc-alerts@example.onmicrosoft.com'
+              HighVolumeMinimum       = 20
+          }
           $configurations = @(
               @{ Path = './DSC/Intune/DeviceCompliance.ps1'; ConfigurationName = 'IntuneDeviceComplianceBaseline'; Parameters = $tenant }
               @{ Path = './DSC/Intune/AppProtection.ps1'; ConfigurationName = 'IntuneAppProtectionBaseline'; Parameters = $tenant }
+              @{ Path = './DSC/Intune/WindowsSecuritySettings.ps1'; ConfigurationName = 'IntuneWindowsSecuritySettingsBaseline'; Parameters = $tenant }
               @{ Path = './DSC/Intune/DefaultCompliance.ps1'; ConfigurationName = 'IntuneDefaultComplianceBaseline'; Parameters = $tenant }
               @{ Path = './DSC/Entra/ConditionalAccess.ps1'; ConfigurationName = 'EntraConditionalAccessBaseline'; Parameters = $entra }
               @{ Path = './DSC/Purview/DataLossPrevention.ps1'; ConfigurationName = 'PurviewDataLossPreventionBaseline'; Parameters = $dlp }
+              @{ Path = './DSC/Purview/SensitivityLabels.ps1'; ConfigurationName = 'PurviewSensitivityLabelsBaseline'; Parameters = $labels }
+              @{ Path = './DSC/Purview/FinancialDataLossPrevention.ps1'; ConfigurationName = 'PurviewFinancialDataLossPreventionExample'; Parameters = $financial }
               @{ Path = './DSC/Purview/ExchangeRetention.ps1'; ConfigurationName = 'PurviewExchangeRetentionBaseline'; Parameters = $tenant }
           )
           foreach ($configuration in $configurations) {

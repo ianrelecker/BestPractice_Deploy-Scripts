@@ -1,0 +1,174 @@
+name: Test Microsoft365DSC in lab
+on:
+  workflow_dispatch:
+    inputs:
+      configuration:
+        description: Configuration to test
+        type: choice
+        options:
+          - WindowsSecuritySettings
+          - SensitivityLabels
+          - FinancialDataLossPrevention
+        required: true
+      apply:
+        description: Apply to the lab before testing
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+concurrency:
+  group: microsoft365dsc-lab
+  cancel-in-progress: false
+
+jobs:
+  test:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    environment: dsc-lab
+    env:
+      LAB_CONFIGURATION: ${{ inputs.configuration }}
+      LAB_APPLY: ${{ inputs.apply }}
+      LAB_TENANT: ${{ vars.DSC_LAB_TENANT }}
+      LAB_APP_ID: ${{ vars.DSC_LAB_APPLICATION_ID }}
+      M365DSCTelemetryEnabled: 'False'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Check the lab setup
+        shell: pwsh
+        env:
+          LAB_PFX: ${{ secrets.DSC_LAB_CERTIFICATE_PFX_BASE64 }}
+          LAB_PFX_PASSWORD: ${{ secrets.DSC_LAB_CERTIFICATE_PASSWORD }}
+        run: |
+          if ($PSVersionTable.PSVersion -lt [version]'7.6') {
+              throw 'Microsoft365DSC requires PowerShell 7.6 or later.'
+          }
+          if ($env:LAB_TENANT -notmatch '^[a-zA-Z0-9-]+\.onmicrosoft\.com$' -or
+              $env:LAB_APP_ID -notmatch '^[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}$' -or
+              !$env:LAB_PFX -or !$env:LAB_PFX_PASSWORD) {
+              throw 'Set the tenant, application ID, and certificate in the dsc-lab environment.'
+          }
+      - name: Install pinned Microsoft365DSC and dependencies
+        shell: pwsh
+        run: |
+          Install-PSResource Microsoft365DSC -Version 2.26.1104.1 -Scope AllUsers -Repository PSGallery -TrustRepository
+          Install-PSResource M365DSC.PSDesiredStateConfiguration -Version 3.1.10 -Scope AllUsers -Repository PSGallery -TrustRepository
+          Import-Module Microsoft365DSC -RequiredVersion 2.26.1104.1
+          Update-M365DSCDependencies -Scope AllUsers
+
+          $manifest = (Get-Module Microsoft365DSC).Path
+          $windowsModules = Join-Path $env:ProgramFiles 'WindowsPowerShell\Modules\Microsoft365DSC'
+          New-Item -ItemType Directory -Path $windowsModules -Force | Out-Null
+          Copy-Item (Split-Path $manifest -Parent) $windowsModules -Recurse -Force
+      - name: Prepare Windows PowerShell DSC
+        shell: powershell
+        run: |
+          Enable-PSRemoting -SkipNetworkProfileCheck -Force
+          Import-Module Microsoft365DSC -RequiredVersion 2.26.1104.1
+          Update-M365DSCDependencies -Scope AllUsers
+      - name: Import the lab certificate and compile
+        shell: pwsh
+        env:
+          LAB_PFX: ${{ secrets.DSC_LAB_CERTIFICATE_PFX_BASE64 }}
+          LAB_PFX_PASSWORD: ${{ secrets.DSC_LAB_CERTIFICATE_PASSWORD }}
+          LAB_LABEL_DOMAIN: ${{ vars.DSC_LAB_VERIFIED_DOMAIN }}
+          LAB_PILOT_GROUP: ${{ vars.DSC_LAB_PILOT_GROUP_ADDRESS }}
+          LAB_DLP_RECIPIENT: ${{ vars.DSC_LAB_INCIDENT_REPORT_RECIPIENT }}
+        run: |
+          $pfxPath = Join-Path $env:RUNNER_TEMP 'dsc-lab.pfx'
+          try {
+              [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:LAB_PFX))
+              $password = ConvertTo-SecureString $env:LAB_PFX_PASSWORD -AsPlainText -Force
+              $certificates = @(Import-PfxCertificate -FilePath $pfxPath -Password $password -CertStoreLocation Cert:\LocalMachine\My)
+          }
+          finally {
+              Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
+              Remove-Item Env:\LAB_PFX, Env:\LAB_PFX_PASSWORD
+          }
+          $certificate = @($certificates | Where-Object HasPrivateKey)
+          if ($certificate.Count -ne 1) {
+              throw 'The lab PFX must contain exactly one certificate with a private key.'
+          }
+
+          "LAB_CERT_THUMBPRINT=$($certificate[0].Thumbprint)" >> $env:GITHUB_ENV
+          $parameters = @{
+              TenantId              = $env:LAB_TENANT
+              ApplicationId         = $env:LAB_APP_ID
+              CertificateThumbprint = $certificate[0].Thumbprint
+          }
+          switch ($env:LAB_CONFIGURATION) {
+              'WindowsSecuritySettings' {
+                  $path = './DSC/Intune/WindowsSecuritySettings.ps1'
+                  $name = 'IntuneWindowsSecuritySettingsBaseline'
+              }
+              'SensitivityLabels' {
+                  $path = './DSC/Purview/SensitivityLabels.ps1'
+                  $name = 'PurviewSensitivityLabelsBaseline'
+                  $parameters.VerifiedTenantDomain = $env:LAB_LABEL_DOMAIN
+                  $parameters.PilotGroupAddress = $env:LAB_PILOT_GROUP
+              }
+              'FinancialDataLossPrevention' {
+                  $path = './DSC/Purview/FinancialDataLossPrevention.ps1'
+                  $name = 'PurviewFinancialDataLossPreventionExample'
+                  $parameters.IncidentReportRecipient = $env:LAB_DLP_RECIPIENT
+              }
+              default { throw 'Unsupported configuration.' }
+          }
+          Import-Module Microsoft365DSC -RequiredVersion 2.26.1104.1
+          $output = Join-Path $env:RUNNER_TEMP 'dsc-lab-mof'
+          Invoke-M365DSCConfigurationBuild -Engine FastHost -Path (Resolve-Path $path).Path `
+              -ConfigurationName $name -Parameters $parameters -OutputPath $output | Out-Null
+          if (!(Test-Path (Join-Path $output 'localhost.mof') -PathType Leaf)) {
+              throw 'Lab configuration did not compile.'
+          }
+      - name: Test lab state
+        shell: powershell
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP 'dsc-lab-mof'
+          if ($env:LAB_APPLY -eq 'true') {
+              Start-DscConfiguration -Path $output -Wait -Force
+              $result = Test-DscConfiguration -Detailed
+              if (!$result.InDesiredState) {
+                  $resources = @($result.ResourcesNotInDesiredState | ForEach-Object ResourceId)
+                  throw "Lab differs after apply. DSC resources reporting drift: $($resources -join ', ')."
+              }
+          }
+          else {
+              $matches = Test-DscConfiguration -ReferenceConfiguration (Join-Path $output 'localhost.mof')
+              if ($matches -ne $true) {
+                  throw 'The lab differs from the selected configuration.'
+              }
+          }
+          Write-Host 'Lab is in desired state for the selected configuration.'
+      - name: Verify pilot label membership
+        if: inputs.configuration == 'SensitivityLabels'
+        shell: pwsh
+        run: |
+          Import-Module ExchangeOnlineManagement
+          $certificate = Get-Item "Cert:\LocalMachine\My\$env:LAB_CERT_THUMBPRINT"
+          Connect-IPPSSession -AppId $env:LAB_APP_ID -Organization $env:LAB_TENANT -Certificate $certificate -ShowBanner:$false
+          try {
+              $policy = Get-LabelPolicy -Identity 'SMBTool - Sensitivity Labels Pilot'
+              foreach ($name in @('Public', 'GeneralAnyone', 'AllEmployees', 'HCAllEmps')) {
+                  $label = Get-Label -Identity $name
+                  if (($policy.Labels -notcontains $label.Name) -and
+                      ($policy.Labels -notcontains [string]$label.ImmutableId) -and
+                      ($policy.Labels -notcontains [string]$label.Guid)) {
+                      throw "Missing pilot label: $name"
+                  }
+              }
+          }
+          finally {
+              Disconnect-ExchangeOnline -Confirm:$false
+          }
+      - name: Remove local lab files
+        if: always()
+        shell: pwsh
+        run: |
+          Remove-Item (Join-Path $env:RUNNER_TEMP 'dsc-lab-mof') -Recurse -Force -ErrorAction SilentlyContinue
+          if ($env:LAB_CERT_THUMBPRINT) {
+              Remove-Item "Cert:\LocalMachine\My\$env:LAB_CERT_THUMBPRINT" -DeleteKey -ErrorAction SilentlyContinue
+          }
