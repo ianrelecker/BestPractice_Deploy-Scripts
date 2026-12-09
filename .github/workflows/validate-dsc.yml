@@ -38,6 +38,7 @@ jobs:
           M365DSCTelemetryEnabled: 'False'
         run: |
           Install-PSResource Microsoft365DSC -Version 2.26.1104.1 -Repository PSGallery -TrustRepository
+          Install-PSResource M365DSC.PSDesiredStateConfiguration -Version 3.1.10 -Repository PSGallery -TrustRepository
           Import-Module Microsoft365DSC -RequiredVersion 2.26.1104.1
           Update-M365DSCDependencies -Scope CurrentUser
 
@@ -64,8 +65,9 @@ jobs:
               @{ Path = './DSC/Purview/ExchangeRetention.ps1'; ConfigurationName = 'PurviewExchangeRetentionBaseline'; Parameters = $tenant }
           )
           foreach ($configuration in $configurations) {
+              $configuration.Path = (Resolve-Path -LiteralPath $configuration.Path).Path
               $output = Join-Path $env:RUNNER_TEMP $configuration.ConfigurationName
-              Invoke-M365DSCConfigurationBuild @configuration -OutputPath $output
+              Invoke-M365DSCConfigurationBuild @configuration -Engine FastHost -OutputPath $output
               if (!(Test-Path (Join-Path $output 'localhost.mof') -PathType Leaf)) {
                   throw "Missing MOF for $($configuration.ConfigurationName)."
               }

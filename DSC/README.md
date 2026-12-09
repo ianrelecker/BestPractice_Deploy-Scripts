@@ -17,7 +17,8 @@ The port covers these five configurations. Intune enrollment, app deployment and
 Run from the repository root in PowerShell 7.6 or later on Windows x64. The example uses the [standard Microsoft365DSC compiler](https://microsoft365dsc.com/user-guide/cmdlets/Invoke-M365DSCConfigurationBuild/) and sample values. Compiling produces local MOF files without opening a tenant connection.
 
 ```powershell
-Install-Module Microsoft365DSC -RequiredVersion 2.26.1104.1 -Scope CurrentUser
+Install-PSResource Microsoft365DSC -Version 2.26.1104.1 -Repository PSGallery -TrustRepository
+Install-PSResource M365DSC.PSDesiredStateConfiguration -Version 3.1.10 -Repository PSGallery -TrustRepository
 Import-Module Microsoft365DSC -RequiredVersion 2.26.1104.1
 Update-M365DSCDependencies -Scope CurrentUser
 
@@ -28,9 +29,9 @@ $tenant = @{
 }
 
 Invoke-M365DSCConfigurationBuild `
-    -Path ./DSC/Intune/DeviceCompliance.ps1 `
+    -Path (Resolve-Path ./DSC/Intune/DeviceCompliance.ps1).Path `
     -ConfigurationName IntuneDeviceComplianceBaseline `
-    -Parameters $tenant `
+    -Parameters $tenant -Engine FastHost `
     -OutputPath (Join-Path ([System.IO.Path]::GetTempPath()) 'IntuneDeviceComplianceBaseline')
 ```
 
@@ -51,4 +52,4 @@ Get-M365DSCCompiledPermissionList `
 
 Verify group membership and label IDs against the target tenant before applying. Check for same-name policies first. A matching policy can be updated in place, and the empty Intune assignments can clear its existing assignments. Review the tenant-wide default compliance setting separately, particularly where Conditional Access requires compliant devices.
 
-Use the [standard Microsoft365DSC deployment procedure](https://microsoft365dsc.com/user-guide/get-started/deploying-configurations/) against a pilot tenant after review. Verify device assignments in Intune, report-only results in Entra sign-in logs, and simulation results in Purview before changing the initial states. For retention, confirm the policy is disabled and verify the scope and deletion behavior before enabling it.
+Set up the [Microsoft365DSC deployment prerequisites](https://microsoft365dsc.com/user-guide/get-started/prerequisites/) and use the [standard deployment procedure](https://microsoft365dsc.com/user-guide/get-started/deploying-configurations/) against a pilot tenant after review. Verify device assignments in Intune, report-only results in Entra sign-in logs, and simulation results in Purview before changing the initial states. For retention, confirm the policy is disabled and verify the scope and deletion behavior before enabling it.
