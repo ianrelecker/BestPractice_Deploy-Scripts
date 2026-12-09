@@ -21,6 +21,10 @@ partners/MSPs and in-house IT teams alike.
 > `Products/<Product>/docs/`; the site is built by GitHub Pages from
 > the same files.
 
+## Microsoft365DSC configurations in this fork
+
+See the [DSC baselines](DSC/README.md) for the Intune, Entra, and Purview settings available as Microsoft365DSC configurations.
+
 ## Prerequisites (at a glance)
 
 Each product toolkit documents its own detailed prerequisites in its README.
