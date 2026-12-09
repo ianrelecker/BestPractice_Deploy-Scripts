@@ -1,0 +1,72 @@
+name: Validate Microsoft365DSC
+on:
+  push:
+    paths:
+      - 'DSC/**'
+      - '.github/workflows/validate-dsc.yml'
+  pull_request:
+    paths:
+      - 'DSC/**'
+      - '.github/workflows/validate-dsc.yml'
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Prepare PowerShell 7.6
+        shell: pwsh
+        run: |
+          if ($PSVersionTable.PSVersion -ge [version]'7.6') {
+              return
+          }
+          $archive = Join-Path $env:RUNNER_TEMP 'PowerShell-7.6.0-win-x64.zip'
+          Invoke-WebRequest 'https://github.com/PowerShell/PowerShell/releases/download/v7.6.0/PowerShell-7.6.0-win-x64.zip' -OutFile $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne '9e725837af682b87bb212cd1efe3657c06c540404203810857ec2516ae2ca322') {
+              throw 'PowerShell archive checksum mismatch.'
+          }
+          $runtime = Join-Path $env:RUNNER_TEMP 'pwsh-7.6.0'
+          Expand-Archive $archive -DestinationPath $runtime
+          $runtime >> $env:GITHUB_PATH
+      - name: Compile with sample parameters
+        shell: pwsh
+        env:
+          M365DSCTelemetryEnabled: 'False'
+        run: |
+          Install-PSResource Microsoft365DSC -Version 2.26.1104.1 -Repository PSGallery -TrustRepository
+          Import-Module Microsoft365DSC -RequiredVersion 2.26.1104.1
+          Update-M365DSCDependencies -Scope CurrentUser
+
+          $tenant = @{
+              TenantId              = 'example.onmicrosoft.com'
+              ApplicationId         = '00000000-0000-0000-0000-000000000001'
+              CertificateThumbprint = '0000000000000000000000000000000000000001'
+          }
+          $entra = $tenant + @{
+              PilotGroup           = 'DSC test pilot'
+              EmergencyAccessGroup = 'DSC test emergency access'
+          }
+          $dlp = $tenant + @{
+              ConfidentialAllEmployees            = '00000000-0000-0000-0000-000000000002'
+              ConfidentialTrustedPeople           = '00000000-0000-0000-0000-000000000003'
+              HighlyConfidentialAllEmployees      = '00000000-0000-0000-0000-000000000004'
+              HighlyConfidentialSpecificPeople    = '00000000-0000-0000-0000-000000000005'
+          }
+          $configurations = @(
+              @{ Path = './DSC/Intune/DeviceCompliance.ps1'; ConfigurationName = 'IntuneDeviceComplianceBaseline'; Parameters = $tenant }
+              @{ Path = './DSC/Intune/DefaultCompliance.ps1'; ConfigurationName = 'IntuneDefaultComplianceBaseline'; Parameters = $tenant }
+              @{ Path = './DSC/Entra/ConditionalAccess.ps1'; ConfigurationName = 'EntraConditionalAccessBaseline'; Parameters = $entra }
+              @{ Path = './DSC/Purview/DataLossPrevention.ps1'; ConfigurationName = 'PurviewDataLossPreventionBaseline'; Parameters = $dlp }
+              @{ Path = './DSC/Purview/ExchangeRetention.ps1'; ConfigurationName = 'PurviewExchangeRetentionBaseline'; Parameters = $tenant }
+          )
+          foreach ($configuration in $configurations) {
+              $output = Join-Path $env:RUNNER_TEMP $configuration.ConfigurationName
+              Invoke-M365DSCConfigurationBuild @configuration -OutputPath $output
+              if (!(Test-Path (Join-Path $output 'localhost.mof') -PathType Leaf)) {
+                  throw "Missing MOF for $($configuration.ConfigurationName)."
+              }
+          }
