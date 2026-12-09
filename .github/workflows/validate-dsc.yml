@@ -59,6 +59,7 @@ jobs:
           }
           $configurations = @(
               @{ Path = './DSC/Intune/DeviceCompliance.ps1'; ConfigurationName = 'IntuneDeviceComplianceBaseline'; Parameters = $tenant }
+              @{ Path = './DSC/Intune/AppProtection.ps1'; ConfigurationName = 'IntuneAppProtectionBaseline'; Parameters = $tenant }
               @{ Path = './DSC/Intune/DefaultCompliance.ps1'; ConfigurationName = 'IntuneDefaultComplianceBaseline'; Parameters = $tenant }
               @{ Path = './DSC/Entra/ConditionalAccess.ps1'; ConfigurationName = 'EntraConditionalAccessBaseline'; Parameters = $entra }
               @{ Path = './DSC/Purview/DataLossPrevention.ps1'; ConfigurationName = 'PurviewDataLossPreventionBaseline'; Parameters = $dlp }

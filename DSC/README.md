@@ -5,12 +5,13 @@ These are standard PowerShell DSC configurations for selected settings from Micr
 | Configuration | Source settings | Initial state |
 | --- | --- | --- |
 | [Intune device compliance](Intune/DeviceCompliance.ps1) | Windows, iOS/iPadOS, and Android Enterprise work profile compliance policies and their immediate mark-noncompliant actions | No assignments |
+| [Intune app protection](Intune/AppProtection.ps1) | Level 1 iOS/iPadOS and Android protection policies for the eight Microsoft apps in the source | No assignments |
 | [Intune default compliance](Intune/DefaultCompliance.ps1) | Mark devices with no assigned compliance policy noncompliant and set the compliance status validity period to 30 days | Tenant-wide if applied independently |
 | [Entra Conditional Access](Entra/ConditionalAccess.ps1) | The 12 default Business Premium policy templates, including MFA and device access policies | Report-only |
 | [Purview DLP](Purview/DataLossPrevention.ps1) | Two sensitivity-label-based external sharing policies and rules for Exchange and SharePoint/OneDrive | Simulation without notifications |
 | [Purview Exchange retention](Purview/ExchangeRetention.ps1) | Exchange-wide policy and a rule to retain mail for 2,555 days from creation, then delete | Policy disabled |
 
-The port covers these five configurations. Intune enrollment, app deployment and protection, Settings Catalog, and Apple provisioning remain in the upstream toolkit. Entra group provisioning, emergency account provisioning, migration checks, and the opt-in phishing-resistant CA template remain upstream. Purview label provisioning and publishing, Endpoint DLP, Copilot/AI controls, and tenant settings remain upstream. Endpoint and Copilot DLP use controls with no direct equivalent in the pinned resources. The Defender toolkit is outside this conversion.
+The port covers these six configurations. Intune enrollment, app deployment, Settings Catalog, and Apple provisioning remain in the upstream toolkit. Entra group provisioning, emergency account provisioning, migration checks, and the opt-in phishing-resistant CA template remain upstream. Purview label provisioning and publishing, Endpoint DLP, Copilot/AI controls, and tenant settings remain upstream. Endpoint and Copilot DLP use controls with no direct equivalent in the pinned resources. The Defender toolkit is outside this conversion.
 
 ## Compile one configuration
 
@@ -50,6 +51,6 @@ Get-M365DSCCompiledPermissionList `
     -PermissionType Application -AccessType Update
 ```
 
-Verify group membership and label IDs against the target tenant before applying. Check for same-name policies first. A matching policy can be updated in place, and the empty Intune assignments can clear its existing assignments. Review the tenant-wide default compliance setting separately, particularly where Conditional Access requires compliant devices.
+Verify group membership and label IDs against the target tenant before applying. Check for same-name policies first. A matching policy can be updated in place, and the empty Intune compliance and app protection assignments can clear its existing assignments. Review the tenant-wide default compliance setting separately, particularly where Conditional Access requires compliant devices.
 
 Set up the [Microsoft365DSC deployment prerequisites](https://microsoft365dsc.com/user-guide/get-started/prerequisites/) and use the [standard deployment procedure](https://microsoft365dsc.com/user-guide/get-started/deploying-configurations/) against a pilot tenant after review. Verify device assignments in Intune, report-only results in Entra sign-in logs, and simulation results in Purview before changing the initial states. For retention, confirm the policy is disabled and verify the scope and deletion behavior before enabling it.
